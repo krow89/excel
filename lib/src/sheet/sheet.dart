@@ -1103,7 +1103,11 @@ class Sheet {
     }
 
     cell._value = value;
-    cell._cellStyle = CellStyle(numberFormat: NumFormat.defaultFor(value));
+    if(cell._cellStyle == null){
+      cell._cellStyle =  CellStyle(numberFormat: NumFormat.defaultFor(value));
+    }else{
+      cell.cellStyle!.numberFormat = NumFormat.defaultFor(value);
+    }
     if (cell._cellStyle != NumFormat.standard_0) {
       _excel._styleChanges = true;
     }
