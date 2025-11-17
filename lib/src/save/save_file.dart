@@ -423,7 +423,7 @@ class Save {
         XmlAttribute(XmlName('fillId'),
             '${backgroundIndex == -1 ? 0 : backgroundIndex + _excel._patternFill.length}'),
         XmlAttribute(XmlName('fontId'),
-            '${fontIndex == -1 ? 0 : fontIndex + _excel._fontStyleList.length}'),
+            '${fontIndex == -1 ? max( _fontStyleIndex(_excel._fontStyleList, _fs), 0) : fontIndex + _excel._fontStyleList.length}'),
         XmlAttribute(XmlName('numFmtId'), numFmtId.toString()),
         XmlAttribute(XmlName('xfId'), '0'),
       ];

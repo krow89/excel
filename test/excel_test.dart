@@ -1101,4 +1101,26 @@ void main() {
       reason: 'Decoding the file should not throw any exception',
     );
   });
+
+  test("Test equality between write/read styles", () {
+    var doc = Excel.createExcel();
+    var sheet = doc.sheets[ doc.getDefaultSheet()! ]!;
+    var ca1 = sheet.cell(CellIndex.indexByString("A1"));
+    Border borderStyle =   Border( borderStyle:  BorderStyle.DashDot, borderColorHex: ExcelColor.fromHexString("#FF0"));
+    var ca1_style = CellStyle(
+      backgroundColorHex: ExcelColor.amber, bold: true, 
+      fontSize: 12, underline: Underline.Double, fontFamily: "Verdana",
+      bottomBorder: borderStyle, topBorder: borderStyle, rightBorder: borderStyle, leftBorder: borderStyle,
+      italic: true, textWrapping: TextWrapping.WrapText, 
+      verticalAlign: VerticalAlign.Bottom, fontColorHex: ExcelColor.amberAccent
+    );
+    ca1..cellStyle = ca1_style..value = IntCellValue(10);
+    var createdBytes = doc.save();
+
+    var readDoc = Excel.decodeBytes( createdBytes! );
+    var readSheet = readDoc.sheets[ doc.getDefaultSheet()! ]!;
+    var r_A1cell = readSheet.cell(CellIndex.indexByString("A1"));
+    expect(r_A1cell.cellStyle, equals(ca1_style), reason: 'Reading a writed style should not be different');
+    expect(ca1.value, equals(r_A1cell.value),  reason: 'Reading a writed cell value should not be different');
+  },);
 }

@@ -236,35 +236,87 @@ class Parser {
     }
   }
 
-  // Reading the styles from the excel file.
-  void _parseStyles(String _stylesTarget) {
-    var styles = _excel._archive.findFile('xl/$_stylesTarget');
-    if (styles != null) {
-      styles.decompress();
-      var document = XmlDocument.parse(utf8.decode(styles.content));
-      _excel._xmlFiles['xl/$_stylesTarget'] = document;
+  _FontStyle _fontElToStyle(XmlElement font) {
+    _FontStyle _fontStyle = _FontStyle();
+    var _clr = _nodeChildren(font, 'color', attribute: 'rgb');
+    if (_clr != null && !(_clr is bool)) {
+      _fontStyle.fontColor = _clr.toString().excelColor;
+    }
 
-      _excel._fontStyleList = <_FontStyle>[];
-      _excel._patternFill = <String>[];
-      _excel._cellStyleList = <CellStyle>[];
-      _excel._borderSetList = <_BorderSet>[];
+    /// Checking for font Size.
+    String? _size = _nodeChildren(font, 'sz', attribute: 'val');
+    if (_size != null) {
+      _fontStyle.fontSize = double.parse(_size).round();
+    }
 
-      Iterable<XmlElement> fontList = document.findAllElements('font');
+    /// Checking for bold
+    var _bold = _nodeChildren(font, 'b');
+    if (_bold != null && _bold is bool && _bold) {
+      _fontStyle.isBold = true;
+    }
 
-      document.findAllElements('patternFill').forEach((node) {
-        String patternType = node.getAttribute('patternType') ?? '', rgb;
-        if (node.children.isNotEmpty) {
-          node.findElements('fgColor').forEach((child) {
-            rgb = child.getAttribute('rgb') ?? '';
-            _excel._patternFill.add(rgb);
-          });
-        } else {
-          _excel._patternFill.add(patternType);
-        }
+    /// Checking for italic
+    var _italic = _nodeChildren(font, 'i');
+    if (_italic != null && _italic) {
+      _fontStyle.isItalic = true;
+    }
+
+    /// Checking for double underline
+    var _underline = _nodeChildren(font, 'u', attribute: 'val');
+    if (_underline != null) {
+      _fontStyle.underline = Underline.Double;
+    }
+
+    /// Checking for single underline
+    var _singleUnderline = _nodeChildren(font, 'u');
+    if (_singleUnderline != null) {
+      _fontStyle.underline = Underline.Single;
+    }
+
+    /// Checking for font Family
+    var _family = _nodeChildren(font, 'name', attribute: 'val');
+    if (_family != null && _family != true) {
+      _fontStyle.fontFamily = _family;
+    }
+
+    /// Checking for font Scheme
+    var _scheme = _nodeChildren(font, 'scheme', attribute: 'val');
+    if (_scheme != null) {
+      _fontStyle.fontScheme = _scheme == "major" ? FontScheme.Major : FontScheme.Minor;
+    }
+
+    return _fontStyle;
+  }
+
+  int _addPatternFillsFromNode(XmlElement node, List<String> trg ){
+    String patternType = node.getAttribute('patternType') ?? '', rgb;
+    int ret= 0;
+    if (node.children.isNotEmpty) {
+      
+      node.findElements('fgColor').forEach((child) {
+        trg.add( child.getAttribute('rgb') ?? '');
+        ret++;
+        
       });
+      return ret;
+    } else {
+      trg.add(patternType);
+      return ret+1;
+    }
+  }
 
-      document.findAllElements('border').forEach((node) {
-        final diagonalUp = !['0', 'false', null]
+  bool _addXmlNumFormat(XmlElement node, NumFormatMaintainer maintainer){
+      final numFmtId = int.parse(node.getAttribute('numFmtId')!);
+      final formatCode = node.getAttribute('formatCode')!;
+      if (numFmtId >= 164) {
+        maintainer.add(numFmtId, NumFormat.custom(formatCode: formatCode));
+        return true;
+      }
+      return false;
+  }
+
+  _BorderSet _xmlBorderToBorderSet(XmlElement node){
+    final diagonalUp = !['0', 'false', null]
             .contains(node.getAttribute('diagonalUp')?.trim());
         final diagonalDown = !['0', 'false', null]
             .contains(node.getAttribute('diagonalDown')?.trim());
@@ -302,7 +354,7 @@ class Parser {
               borderColorHex: borderColorHex?.excelColor);
         }
 
-        final borderSet = _BorderSet(
+        return _BorderSet(
           leftBorder: borderElements['left']!,
           rightBorder: borderElements['right']!,
           topBorder: borderElements['top']!,
@@ -311,23 +363,50 @@ class Parser {
           diagonalBorderDown: diagonalDown,
           diagonalBorderUp: diagonalUp,
         );
-        _excel._borderSetList.add(borderSet);
+  }
+
+
+  // Reading the styles from the excel file.
+  void _parseStyles(String _stylesTarget) {
+    var styles = _excel._archive.findFile('xl/$_stylesTarget');
+    if (styles != null) {
+      styles.decompress();
+      var document = XmlDocument.parse(utf8.decode(styles.content));
+      
+      _excel._xmlFiles['xl/$_stylesTarget'] = document;
+
+      _excel._fontStyleList = document.findAllElements("font").map(_fontElToStyle).toList();
+      _excel._patternFill = <String>[];
+      _excel._cellStyleList = <CellStyle>[];
+      _excel._borderSetList = <_BorderSet>[];
+
+      Iterable<XmlElement> fontList = document.findAllElements('font');
+
+       
+      document.findAllElements('patternFill').forEach((node){
+        _addPatternFillsFromNode(node, _excel._patternFill);
+      });
+      
+
+      document.findAllElements('border').forEach((node) {
+        var bs = _xmlBorderToBorderSet(node);
+        _excel._borderSetList.add(bs);
       });
 
       document.findAllElements('numFmts').forEach((node1) {
-        node1.findAllElements('numFmt').forEach((node) {
-          final numFmtId = int.parse(node.getAttribute('numFmtId')!);
-          final formatCode = node.getAttribute('formatCode')!;
-          if (numFmtId >= 164) {
-            _excel._numFormats
-                .add(numFmtId, NumFormat.custom(formatCode: formatCode));
-          }
+        node1.findElements("numFmt").forEach((el){
+          _addXmlNumFormat(el, _excel._numFormats);
         });
       });
 
+
+      
+
+      
+
       document.findAllElements('cellXfs').forEach((node1) {
         node1.findAllElements('xf').forEach((node) {
-          final numFmtId = _getFontIndex(node, 'numFmtId');
+          final numFmtId = _getIntAttribute(node, 'numFmtId');
           _excel._numFmtIds.add(numFmtId);
 
           String fontColor = ExcelColor.black.colorHex,
@@ -343,7 +422,8 @@ class Parser {
           VerticalAlign verticalAlign = VerticalAlign.Bottom;
           TextWrapping? textWrapping;
           int rotation = 0;
-          int fontId = _getFontIndex(node, 'fontId');
+          int fontId = _getIntAttribute(node, 'fontId');
+          
           _FontStyle _fontStyle = _FontStyle();
 
           /// checking for other font values
@@ -408,25 +488,25 @@ class Parser {
           }
 
           /// If `-1` is returned then it indicates that `_fontStyle` is not present in the `_fontStyleList`
-          if (_fontStyleIndex(_excel._fontStyleList, _fontStyle) == -1) {
-            _excel._fontStyleList.add(_fontStyle);
-          }
+          //if (_fontStyleIndex(_excel._fontStyleList, _fontStyle) == -1) {
+          //_excel._fontStyleList.add(_fontStyle);
+          //}
 
-          int fillId = _getFontIndex(node, 'fillId');
+          int fillId = _getIntAttribute(node, 'fillId');
           if (fillId < _excel._patternFill.length) {
             backgroundColor = _excel._patternFill[fillId];
           }
 
-          int borderId = _getFontIndex(node, 'borderId');
+          int borderId = _getIntAttribute(node, 'borderId');
           if (borderId < _excel._borderSetList.length) {
             borderSet = _excel._borderSetList[borderId];
           }
 
           if (node.children.isNotEmpty) {
             node.findElements('alignment').forEach((child) {
-              if (_getFontIndex(child, 'wrapText') == 1) {
+              if (_getIntAttribute(child, 'wrapText') == 1) {
                 textWrapping = TextWrapping.WrapText;
-              } else if (_getFontIndex(child, 'shrinkToFit') == 1) {
+              } else if (_getIntAttribute(child, 'shrinkToFit') == 1) {
                 textWrapping = TextWrapping.Clip;
               }
 
@@ -509,18 +589,18 @@ class Parser {
     return null; // pretending that the node's children is not having specified child.
   }
 
-  int _getFontIndex(var node, String text) {
-    String? applyFont = node.getAttribute(text)?.trim();
+  int _getIntAttribute(XmlElement node, String attr, {int defaultValue = 1, int notFoundValue = 0}) {
+    String? applyFont = node.getAttribute(attr)?.trim();
     if (applyFont != null) {
       try {
         return int.parse(applyFont.toString());
       } catch (e) {
         if (applyFont.toLowerCase() == 'true') {
-          return 1;
+          return defaultValue;
         }
       }
     }
-    return 0;
+    return notFoundValue;
   }
 
   void _parseTable(XmlElement node) {
